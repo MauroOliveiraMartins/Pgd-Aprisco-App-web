@@ -1,0 +1,117 @@
+{
+  "project_name": "APRISCO CHURCH - ZONA NORTE (Gestão PGD)",
+  "app_type": "hybrid_fullstack",
+  "language": "pt-BR",
+  "theme": {
+    "default_mode": "dark",
+    "toggle_supported": true,
+    "style_archetype": "Organic Warmth & Modern Tactical Ops (Archetype 1 + Archetype 5 Hybrid)",
+    "description": "Deep obsidian slate dark theme with warm terracotta orange and amber gold accents symbolizing warmth, community shepherd sanctuary, and pastoral growth."
+  },
+  "logo_branding": {
+    "styled_text_logo": "APRISCO CHURCH",
+    "styled_subtitle": "ZONA NORTE — GESTÃO PGD",
+    "visual_treatment": "Gradient text with warm amber drop highlight, stylized sheepfold shield emblem built with SVG badge, sharp letter-spacing tracking-widest, bold display typography",
+    "tagline": "Pequenos Grupos de Discipulado"
+  },
+  "typography": {
+    "heading_font": "Outfit, 'Plus Jakarta Sans', sans-serif",
+    "body_font": "DM Sans, system-ui, sans-serif",
+    "mono_font": "JetBrains Mono, monospace",
+    "banned_heading_fonts": ["Inter", "Roboto", "Open Sans"],
+    "hierarchy": {
+      "h1_hero": "text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight leading-tight",
+      "h2_section": "text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight",
+      "h3_subsection": "text-xl sm:text-2xl font-medium tracking-normal",
+      "h4_card": "text-lg sm:text-xl font-medium",
+      "body": "text-base sm:text-sm leading-relaxed",
+      "small_label": "text-xs font-semibold uppercase tracking-widest text-muted-foreground"
+    }
+  },
+  "colors": {
+    "dark_mode": {
+      "background": "#0B0F17",
+      "surface_card": "#151C28",
+      "surface_elevated": "#1E293B",
+      "border": "#2E3A4E",
+      "primary": "#EA580C",
+      "primary_hover": "#C2410C",
+      "primary_foreground": "#FFFFFF",
+      "accent_gold": "#F59E0B",
+      "emerald_growth": "#10B981",
+      "sky_water": "#38BDF8",
+      "text_main": "#F8FAFC",
+      "text_muted": "#94A3B8"
+    },
+    "light_mode": {
+      "background": "#F8FAFC",
+      "surface_card": "#FFFFFF",
+      "surface_elevated": "#F1F5F9",
+      "border": "#E2E8F0",
+      "primary": "#C2410C",
+      "primary_hover": "#9A3412",
+      "primary_foreground": "#FFFFFF",
+      "accent_gold": "#D97706",
+      "emerald_growth": "#059669",
+      "sky_water": "#0284C7",
+      "text_main": "#0F172A",
+      "text_muted": "#64748B"
+    }
+  },
+  "layout_and_spacing": {
+    "spacing_scale": "Tailwind standard (p-4, p-6, p-8, p-12, p-16)",
+    "container_padding": "px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto",
+    "bento_grid_rules": "Use grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6 for dashboards; mix col-span-1, col-span-2, col-span-full for high contrast metric highlights",
+    "card_padding": "p-6 rounded-xl border shadow-sm backdrop-blur-md"
+  },
+  "key_features_to_build": [
+    {
+      "name": "Autenticação e Perfis (JWT Roles)",
+      "roles": ["Coordenador (Gestão Total)", "Líder de PGD (Frequência & Membros)", "Membro/Visitante (Balcão de Informações & Eventos)"],
+      "test_ids": ["login-email-input", "login-password-input", "login-submit-button", "role-switcher-dropdown"]
+    },
+    {
+      "name": "Dashboard Geral de Indicadores de Sucesso PGD",
+      "metrics": ["PGDs Ativos", "Membros Cadastrados", "Taxa Média de Frequência (Meta > 75%)", "Índice de Retenção e Multiplicação"],
+      "test_ids": ["dashboard-kpi-active-groups", "dashboard-kpi-total-members", "dashboard-kpi-attendance-rate", "dashboard-chart-attendance-trend"]
+    },
+    {
+      "name": "Gestão de Pequenos Grupos (PGDs) & Líderes",
+      "functionalities": ["CRUD de Grupos", "Atribuição de Líderes e Co-Líderes", "Definição de Dia, Horário, Bairro e Faixa Etária/Público", "Meta de Capacidade (8-12 pessoas)"],
+      "test_ids": ["groups-list-table", "add-group-button", "group-card-item", "group-leader-assign-select"]
+    },
+    {
+      "name": "Registro Semanal de Frequência e Relatório",
+      "functionalities": ["Seleção da Reunião Semanal", "Check-in rápido de presença por membro", "Registro de visitantes", "Resumo da palavra / Pedidos de Oração / Oferta"],
+      "test_ids": ["attendance-date-picker", "attendance-member-checkbox", "attendance-submit-button", "attendance-summary-card"]
+    },
+    {
+      "name": "Balcão de Informações (Encontre seu PGD)",
+      "functionalities": ["Busca pública por Bairro, Dia da semana ou Categoria", "Visualização em Mapa/Cards", "Botão 'Quero Participar / Falar com o Líder' com formulário de contato"],
+      "test_ids": ["info-desk-search-input", "info-desk-filter-day", "info-desk-contact-leader-button", "info-desk-group-card"]
+    },
+    {
+      "name": "Calendário Central & Cronograma de Implantação",
+      "functionalities": ["Linha do tempo das Fases PGD (Treinamento, Lançamento, Multiplicação)", "Agenda de Reuniões de Coordenação e Capacitação de Líderes"],
+      "test_ids": ["calendar-view-toggle", "timeline-phase-item", "calendar-add-event-button"]
+    },
+    {
+      "name": "Mural de Celebração e Reconhecimento",
+      "functionalities": ["Destaques do mês", "PGDs com frequência > 75%", "Histórias de transformação e batismos"],
+      "test_ids": ["celebration-leader-card", "celebration-badge-75-percent"]
+    }
+  ],
+  "image_urls": {
+    "hero_community": "https://images.unsplash.com/photo-1697490251788-21888514f669?crop=entropy&cs=srgb&fm=jpg&q=85",
+    "worship_gathering": "https://images.unsplash.com/photo-1653133672754-82025e7e9074?crop=entropy&cs=srgb&fm=jpg&q=85",
+    "small_group_discussion": "https://images.unsplash.com/photo-1682263556627-181761ed74b1?crop=entropy&cs=srgb&fm=jpg&q=85",
+    "coffee_gathering": "https://images.unsplash.com/photo-1758691031152-2a727e97e6b6?crop=entropy&cs=srgb&fm=jpg&q=85"
+  },
+  "instructions_to_main_agent": {
+    "language_requirement": "All UI text, labels, messages, empty states, and mock content MUST be in high-quality natural Brazilian Portuguese (pt-BR).",
+    "testing_requirement": "EVERY interactive element, button, input, navigation tab, modal trigger, card, and metric panel MUST carry a kebab-case data-testid attribute.",
+    "component_patterns": "Use Shadcn components for dialogs, popovers, select inputs, tabs, dropdowns, and date pickers. Wrap high level pages in responsive sidebar layout with collapsible mobile drawer.",
+    "charts": "Use Recharts with custom tooltips styled in dark/light mode for Attendance Rate over weeks, Group growth rate, and Member age distribution.",
+    "data_seeding": "Provide full, realistic initial mock data in pt-BR with 6+ active PGDs (e.g. PGD Restauração, PGD Graça e Vida, PGD Jovem Conexão, PGD Águas Lindas, PGD Shekinah), leaders, attendance records for the past 6 weeks, and timeline milestones."
+  }
+}

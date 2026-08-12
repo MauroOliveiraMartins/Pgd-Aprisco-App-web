@@ -1,0 +1,47 @@
+{
+  "summary": "Full-stack review of Aprisco Church PGD app (first iteration). Backend: 17 pytest cases covering auth (login/register/me), public landing (groups/contact), dashboard KPIs, groups/members/attendance/events CRUD, role enforcement — ALL PASSED (17/17). Frontend: verified public Balcao landing (search/day-filter/contact dialog submit), coordenador login->dashboard with KPIs/charts, sidebar navigation, Groups create+manage members, Attendance select group+check members+submit, Calendar add event, Contacts list — all working end-to-end with real API integration.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "CORS middleware", "issue": "allow_origins=['*'] combined with allow_credentials=True is invalid per CORS spec — browsers will reject credentialed requests from wildcard origin. Currently non-blocking since frontend uses Bearer tokens in localStorage rather than cookies, but the /auth/logout endpoint that clears cookies is effectively useless. Recommend using explicit FRONTEND_URL origin."},
+      {"endpoint": "/api/groups (PUT)", "issue": "require_role allows 'lider' to update ANY group (not just their own). No ownership check."},
+      {"endpoint": "/api/members POST", "issue": "No validation that group_id exists; invalid ObjectId strings would still insert."},
+      {"endpoint": "/api/attendance POST", "issue": "No duplicate check — same group+date can be posted multiple times, inflating dashboard trend counts."},
+      {"endpoint": "/api/dashboard", "issue": "capacity_by_group uses member_count instead of group.capacity, which contradicts the field naming; if a group has 6 members but capacity 12, denominator will be 6 (potentially over-inflating rates >100% before min-cap)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Global (dialogs)", "issues": ["Multiple Radix DialogContent components missing aria-describedby / DialogDescription — a11y warning in console: 'Missing Description or aria-describedby={undefined} for {DialogContent}'."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "(Optional) Fix CORS: replace allow_origins=['*'] with explicit FRONTEND_URL when allow_credentials=True.",
+    "(Optional) Add DialogDescription to dialogs to remove Radix a11y warnings.",
+    "(Optional) Add ownership check for líder updating groups they don't lead.",
+    "(Optional) Prevent duplicate attendance for same group+date; correct dashboard denominator to use group.capacity."
+  ],
+  "critical_code_review_comments": [
+    "server.py is a single 550-line file mixing models, routes, seed, DB init — should be split into modules (auth/groups/members/attendance/events/dashboard) as it grows.",
+    "seed() uses `import random` inside function and non-deterministic data; tests re-seeding is skipped by count-check which is fine, but seed randomness makes dashboard values non-reproducible.",
+    "Frontend AuthContext stores JWT in localStorage — vulnerable to XSS. Consider httpOnly cookie auth instead (backend already supports cookies but no login endpoint sets them).",
+    "No pagination on /api/groups, /api/members (to_list(500/2000)) — will not scale.",
+    "No input validation for hours/dates (e.g., date string format on attendance/events)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py (new)"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "Coordenador: coordenador@apriscozn.com / Aprisco@2026 ; Líder: ana.lider@apriscozn.com / Lider@2026 (confirmed working).",
+  "seed_data_creation": "Backend startup seed() creates 1 coordenador, 6 líderes, 6 grupos, 40-60 membros, 36 attendance records (6 weeks), 6 events. Tests created TEST_-prefixed users/contacts/group/member/event/attendance records for validation; groups/events cleaned up, contact/user/member records remain (harmless).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "All primary flows verified end-to-end via REACT_APP_BACKEND_URL. Nav testids are Portuguese: nav-dashboard, nav-grupos, nav-frequencia, nav-calendario, nav-celebracao, nav-contatos. Routes: /dashboard, /grupos, /frequencia, /calendario, /celebracao, /contatos. Sidebar renders only on lg+ (>=1024px width). Auth uses Bearer token in localStorage key 'aprisco_token'. Dialogs (Radix) trigger correctly only via regular click(), not force=True click that bypasses onOpenChange handler in some cases — use .click() without force for DialogTrigger buttons.",
+  "rca of the issue": "N/A — no blocking issues found."
+}
