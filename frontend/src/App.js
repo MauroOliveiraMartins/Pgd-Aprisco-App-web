@@ -11,6 +11,10 @@ import Attendance from "@/pages/Attendance";
 import CalendarPage from "@/pages/CalendarPage";
 import Celebration from "@/pages/Celebration";
 import Contacts from "@/pages/Contacts";
+import Reports from "@/pages/Reports";
+import Certificates from "@/pages/Certificates";
+import Surveys from "@/pages/Surveys";
+import SurveyForm from "@/pages/SurveyForm";
 
 function Protected({ children }) {
   const { user } = useAuth();
@@ -33,10 +37,14 @@ function App() {
           <Routes>
             <Route path="/" element={<Landing />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/pesquisa" element={<SurveyForm />} />
             <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
             <Route path="/grupos" element={<Protected><Groups /></Protected>} />
             <Route path="/frequencia" element={<Protected><Attendance /></Protected>} />
             <Route path="/calendario" element={<Protected><CalendarPage /></Protected>} />
+            <Route path="/relatorios" element={<Protected><Reports /></Protected>} />
+            <Route path="/certificados" element={<Protected><Certificates /></Protected>} />
+            <Route path="/pesquisas" element={<Protected><Surveys /></Protected>} />
             <Route path="/celebracao" element={<Protected><Celebration /></Protected>} />
             <Route path="/contatos" element={<Protected><Contacts /></Protected>} />
             <Route path="*" element={<Navigate to="/" replace />} />

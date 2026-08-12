@@ -1,0 +1,43 @@
+{
+  "summary": "Iteration 2 testing (Relatório Pastoral, Certificados, Pesquisa de Satisfação) — all critical flows PASSED. Backend: 29/29 pytest cases (17 regression + 12 new for reports/certificates/surveys) — verified role enforcement (coord/lider allowed, membro=403, unauth=401), public POST /api/surveys, and application/pdf responses for both /reports/monthly/pdf and /certificates/pdf (validated %PDF magic bytes). Frontend: end-to-end verified via REACT_APP_BACKEND_URL — Relatórios KPIs load (6 stat cards), month change reloads data, PDF download returns 200 application/pdf; Certificados 22 eligible members in 2026-Q3, 'Gerar certificado' returns application/pdf; Public survey form submits POST /api/surveys=200 → thank-you card shown; new response appears in /pesquisas aggregate (count=2, satisfação 5/5, engajamento 4/5, recomendam 100%).",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "/api/certificates/pdf", "issue": "member['group_id'] used directly with ObjectId.is_valid; if group was deleted, would render 'seu PGD' fallback (acceptable). No 'quarter' format validation — malformed quarter param would raise 500 from split()."},
+    {"endpoint": "/api/reports/monthly/data & /pdf", "issue": "'month' query param has no format validation — malformed strings (e.g. '2026-13' or 'abc') will raise ValueError → 500 instead of 400."},
+    {"endpoint": "/api/surveys POST", "issue": "Public endpoint has no rate-limit / captcha / spam protection — could be abused to flood DB."},
+    {"endpoint": "/api/surveys POST", "issue": "satisfaction/engagement not validated to be 1-5 (Pydantic accepts any int); would allow 0 or 999."}
+  ]},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "SurveyForm", "issues": ["Submit does not validate satisfaction/engagement > 0 at the API layer (frontend only shows toast). If a user tampers, backend accepts satisfaction=0."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/test_iteration2.py",
+    "/app/test_reports/pytest/pytest_results.xml",
+    "/app/test_reports/pytest/pytest_iter2.xml"
+  ],
+  "action_items": [
+    "(Optional) Add Pydantic constraints on satisfaction/engagement (Field(ge=1, le=5)) and validate month/quarter param formats before splitting to avoid 500s.",
+    "(Optional) Add basic rate-limit / captcha on public POST /api/surveys.",
+    "(Optional) Fix CORS allow_origins=['*'] with allow_credentials=True (already reported iter1)."
+  ],
+  "critical_code_review_comments": [
+    "server.py grew from ~550 to ~847 lines — should be modularized (reports.py, certificates.py, surveys.py routers) before adding more features.",
+    "PDF generation is synchronous inside async handlers — reportlab is CPU/blocking; on high concurrency could stall the event loop. Consider run_in_threadpool.",
+    "compute_period_stats and compute_member_rates recompute per-group in Python N+1 style; would benefit from Mongo aggregation for scale.",
+    "SurveyInput has no validation range on satisfaction/engagement; use Field(ge=1, le=5). respondent_type not constrained to enum ('lider'/'membro')."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration2.py (new)"
+  ],
+  "success_rate": {"backend": "100% (29/29)", "frontend": "100%"},
+  "test_credentials": "Coordenador: coordenador@apriscozn.com / Aprisco@2026 ; Líder: ana.lider@apriscozn.com / Lider@2026 (confirmed).",
+  "seed_data_creation": "UI test created 2 survey docs (name markers TEST_UI_Survey, TEST_UI_Survey_2) in db.surveys for quarter 2026-Q3. Backend pytest created 1 additional TEST_survey_* doc. All are harmless test data.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "New pages: /relatorios (reports-page), /certificados (certificates-page), /pesquisas (surveys-page), and public /pesquisa (SurveyForm). Radix Select options must be clicked via get_by_role('option', name='...').click() — 'text=' selector matches both the SelectItem AND the hidden native <option>, causing 'not visible' errors. downloadPdf helper uses axios responseType blob — PDF download can be verified in Playwright via page.expect_response('/api/.../pdf') and checking response.status/content-type; the actual file save cannot be intercepted. Reports/Certificates/Surveys GET require coordenador OR lider (role check), POST /api/surveys is fully public.",
+  "rca of the issue": "N/A — no blocking issues in iteration 2."
+}

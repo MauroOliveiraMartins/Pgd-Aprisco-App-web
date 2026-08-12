@@ -12,9 +12,11 @@ from pydantic import BaseModel, Field, EmailStr, BeforeValidator, ConfigDict
 from typing import List, Optional, Annotated
 from datetime import datetime, timezone, timedelta
 from bson import ObjectId
+from fastapi.responses import StreamingResponse
 import bcrypt
 import jwt
 import logging
+import io
 
 # ------------------------------------------------------------------ DB / APP
 mongo_url = os.environ['MONGO_URL']
@@ -400,6 +402,305 @@ async def dashboard(user: dict = Depends(get_current_user)):
         "above_75": above_75,
         "total_visitors": total_visitors,
     }
+
+
+# ------------------------------------------------------------------ REPORTS / CERTIFICATES / SURVEYS
+def month_range(month: str):
+    try:
+        y, m = month.split("-")
+        y, m = int(y), int(m)
+        assert 1 <= m <= 12
+    except Exception:
+        raise HTTPException(status_code=400, detail="Mês inválido (use YYYY-MM)")
+    start = f"{y:04d}-{m:02d}-01"
+    if m == 12:
+        end = f"{y+1:04d}-01-01"
+    else:
+        end = f"{y:04d}-{m+1:02d}-01"
+    return start, end
+
+
+def quarter_range(quarter: str):
+    try:
+        y, q = quarter.split("-Q")
+        y, q = int(y), int(q)
+        assert 1 <= q <= 4
+    except Exception:
+        raise HTTPException(status_code=400, detail="Trimestre inválido (use YYYY-Qn)")
+    sm = (q - 1) * 3 + 1
+    start = f"{y:04d}-{sm:02d}-01"
+    em = sm + 3
+    end = f"{y+1:04d}-01-01" if em > 12 else f"{y:04d}-{em:02d}-01"
+    return start, end
+
+
+async def compute_period_stats(start, end):
+    groups = await db.groups.find({"active": True}).to_list(500)
+    per_group = []
+    total_present = 0
+    total_meetings = 0
+    total_visitors = 0
+    total_offering = 0.0
+    for g in groups:
+        gid = str(g["_id"])
+        recs = await db.attendance.find({"group_id": gid, "date": {"$gte": start, "$lt": end}}).to_list(500)
+        member_count = await db.members.count_documents({"group_id": gid, "active": True})
+        base = max(member_count, 1)
+        meetings = len(recs)
+        present = sum(len(r.get("present_member_ids", [])) + r.get("visitors_count", 0) for r in recs)
+        visitors = sum(r.get("visitors_count", 0) for r in recs)
+        offering = sum(r.get("offering", 0) for r in recs)
+        rate = min(round(present / (meetings * base) * 100), 100) if meetings else 0
+        leader = None
+        if g.get("leader_id") and ObjectId.is_valid(g["leader_id"]):
+            lu = await db.users.find_one({"_id": ObjectId(g["leader_id"])})
+            leader = lu["name"] if lu else None
+        per_group.append({
+            "name": g["name"], "leader": leader or "—", "neighborhood": g.get("neighborhood", ""),
+            "meetings": meetings, "members": member_count, "rate": rate,
+            "visitors": visitors, "offering": round(offering, 2),
+        })
+        total_meetings += meetings
+        total_visitors += visitors
+        total_offering += offering
+        if meetings:
+            total_present += rate
+    avg_rate = round(total_present / len([p for p in per_group if p["meetings"]])) if any(p["meetings"] for p in per_group) else 0
+    per_group.sort(key=lambda x: x["rate"], reverse=True)
+    return {
+        "active_groups": len(groups),
+        "total_members": await db.members.count_documents({"active": True}),
+        "avg_rate": avg_rate,
+        "total_meetings": total_meetings,
+        "total_visitors": total_visitors,
+        "total_offering": round(total_offering, 2),
+        "per_group": per_group,
+        "above_75": [p for p in per_group if p["rate"] >= 75],
+    }
+
+
+async def compute_member_rates(start, end):
+    groups = await db.groups.find({"active": True}).to_list(500)
+    out = []
+    for g in groups:
+        gid = str(g["_id"])
+        recs = await db.attendance.find({"group_id": gid, "date": {"$gte": start, "$lt": end}}).to_list(500)
+        meetings = len(recs)
+        if meetings == 0:
+            continue
+        members = await db.members.find({"group_id": gid, "active": True}).to_list(500)
+        for m in members:
+            mid = str(m["_id"])
+            present = sum(1 for r in recs if mid in r.get("present_member_ids", []))
+            out.append({
+                "member_id": mid, "name": m["name"], "group_name": g["name"],
+                "present": present, "meetings": meetings, "rate": round(present / meetings * 100),
+            })
+    return out
+
+
+MONTHS_PT = ["", "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+             "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
+
+
+@api.get("/reports/monthly/data")
+async def report_data(month: str, user: dict = Depends(require_role("coordenador", "lider"))):
+    start, end = month_range(month)
+    return await compute_period_stats(start, end)
+
+
+@api.get("/reports/monthly/pdf")
+async def report_pdf(month: str, user: dict = Depends(require_role("coordenador", "lider"))):
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib import colors
+    from reportlab.lib.units import cm
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+
+    start, end = month_range(month)
+    stats = await compute_period_stats(start, end)
+    y, m = month.split("-")
+    period = f"{MONTHS_PT[int(m)]} de {y}"
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=2 * cm, bottomMargin=2 * cm)
+    styles = getSampleStyleSheet()
+    orange = colors.HexColor("#EA580C")
+    slate = colors.HexColor("#0F172A")
+    title = ParagraphStyle("t", parent=styles["Title"], textColor=slate, fontSize=20)
+    h2 = ParagraphStyle("h2", parent=styles["Heading2"], textColor=orange)
+    small = ParagraphStyle("s", parent=styles["Normal"], textColor=colors.HexColor("#64748B"), fontSize=9)
+
+    story = []
+    story.append(Paragraph("APRISCO CHURCH — ZONA NORTE", h2))
+    story.append(Paragraph("Relatório Pastoral dos Pequenos Grupos de Discipulado", title))
+    story.append(Paragraph(f"Período: {period}", small))
+    story.append(Spacer(1, 0.6 * cm))
+
+    kpi = [
+        ["PGDs Ativos", "Membros", "Frequência Média", "Encontros", "Visitantes", "Ofertas"],
+        [str(stats["active_groups"]), str(stats["total_members"]), f"{stats['avg_rate']}%",
+         str(stats["total_meetings"]), str(stats["total_visitors"]), f"R$ {stats['total_offering']:.2f}"],
+    ]
+    kt = Table(kpi, colWidths=[2.8 * cm] * 6)
+    kt.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), slate),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTSIZE", (0, 0), (-1, -1), 9),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("FONTNAME", (0, 1), (-1, 1), "Helvetica-Bold"),
+        ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#FFF7ED")),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
+    ]))
+    story.append(kt)
+    story.append(Spacer(1, 0.7 * cm))
+
+    story.append(Paragraph("Frequência por Grupo", h2))
+    rows = [["Grupo", "Líder", "Bairro", "Encontros", "Membros", "Frequência"]]
+    for p in stats["per_group"]:
+        rows.append([p["name"], p["leader"], p["neighborhood"], str(p["meetings"]), str(p["members"]), f"{p['rate']}%"])
+    if len(rows) == 1:
+        rows.append(["Sem registros no período", "", "", "", "", ""])
+    gt = Table(rows, colWidths=[3.8 * cm, 3.2 * cm, 3 * cm, 2 * cm, 2 * cm, 2.5 * cm])
+    gt.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), orange),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTSIZE", (0, 0), (-1, -1), 9),
+        ("ALIGN", (3, 0), (-1, -1), "CENTER"),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(gt)
+    story.append(Spacer(1, 0.7 * cm))
+
+    story.append(Paragraph("Destaques — Grupos com meta atingida (≥ 75%)", h2))
+    if stats["above_75"]:
+        story.append(Paragraph(", ".join(f"{p['name']} ({p['rate']}%)" for p in stats["above_75"]), styles["Normal"]))
+    else:
+        story.append(Paragraph("Nenhum grupo atingiu a meta neste período.", small))
+    story.append(Spacer(1, 1 * cm))
+    story.append(Paragraph("Relatório gerado automaticamente pela plataforma de Gestão PGD.", small))
+
+    doc.build(story)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/pdf",
+                             headers={"Content-Disposition": f"attachment; filename=relatorio-{month}.pdf"})
+
+
+@api.get("/certificates")
+async def certificates_list(quarter: str, threshold: int = 75, user: dict = Depends(require_role("coordenador", "lider"))):
+    start, end = quarter_range(quarter)
+    rates = await compute_member_rates(start, end)
+    eligible = sorted([r for r in rates if r["rate"] >= threshold], key=lambda x: x["rate"], reverse=True)
+    return {"quarter": quarter, "threshold": threshold, "eligible": eligible, "total_evaluated": len(rates)}
+
+
+@api.get("/certificates/pdf")
+async def certificate_pdf(member_id: str, quarter: str, user: dict = Depends(require_role("coordenador", "lider"))):
+    from reportlab.lib.pagesizes import landscape, A4
+    from reportlab.lib import colors
+    from reportlab.lib.units import cm
+    from reportlab.pdfgen import canvas as pdfcanvas
+
+    member = await db.members.find_one({"_id": ObjectId(member_id)}) if ObjectId.is_valid(member_id) else None
+    if not member:
+        raise HTTPException(status_code=404, detail="Membro não encontrado")
+    group = await db.groups.find_one({"_id": ObjectId(member["group_id"])}) if member.get("group_id") and ObjectId.is_valid(member["group_id"]) else None
+    q = quarter.replace("-Q", " · Trimestre ")
+
+    buf = io.BytesIO()
+    W, H = landscape(A4)
+    c = pdfcanvas.Canvas(buf, pagesize=landscape(A4))
+    orange = colors.HexColor("#EA580C")
+    gold = colors.HexColor("#F59E0B")
+    slate = colors.HexColor("#0F172A")
+
+    c.setFillColor(colors.HexColor("#0B0F17"))
+    c.rect(0, 0, W, H, fill=1, stroke=0)
+    c.setStrokeColor(gold)
+    c.setLineWidth(3)
+    c.rect(1.2 * cm, 1.2 * cm, W - 2.4 * cm, H - 2.4 * cm, fill=0, stroke=1)
+    c.setStrokeColor(orange)
+    c.setLineWidth(1)
+    c.rect(1.5 * cm, 1.5 * cm, W - 3 * cm, H - 3 * cm, fill=0, stroke=1)
+
+    c.setFillColor(gold)
+    c.setFont("Helvetica-Bold", 16)
+    c.drawCentredString(W / 2, H - 3 * cm, "APRISCO CHURCH — ZONA NORTE")
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica", 11)
+    c.drawCentredString(W / 2, H - 3.8 * cm, "Pequenos Grupos de Discipulado")
+
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica-Bold", 30)
+    c.drawCentredString(W / 2, H - 6 * cm, "CERTIFICADO DE PARTICIPAÇÃO")
+
+    c.setFont("Helvetica", 13)
+    c.drawCentredString(W / 2, H - 7.6 * cm, "Concedido a")
+    c.setFillColor(gold)
+    c.setFont("Helvetica-Bold", 26)
+    c.drawCentredString(W / 2, H - 9 * cm, member["name"])
+
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica", 12)
+    txt = f"por sua assiduidade e dedicação no {group['name'] if group else 'seu PGD'} durante o {q}."
+    c.drawCentredString(W / 2, H - 10.2 * cm, txt)
+
+    c.setStrokeColor(colors.HexColor("#94A3B8"))
+    c.setLineWidth(0.5)
+    c.line(W / 2 - 4 * cm, 3 * cm, W / 2 + 4 * cm, 3 * cm)
+    c.setFillColor(colors.HexColor("#94A3B8"))
+    c.setFont("Helvetica-Oblique", 10)
+    c.drawCentredString(W / 2, 2.5 * cm, "Coordenação de Pequenos Grupos de Discipulado")
+
+    c.showPage()
+    c.save()
+    buf.seek(0)
+    fname = member["name"].replace(" ", "_")
+    return StreamingResponse(buf, media_type="application/pdf",
+                             headers={"Content-Disposition": f"attachment; filename=certificado-{fname}.pdf"})
+
+
+class SurveyInput(BaseModel):
+    respondent_type: str = "membro"
+    name: Optional[str] = ""
+    group_id: Optional[str] = None
+    satisfaction: int = Field(5, ge=1, le=5)
+    engagement: int = Field(5, ge=1, le=5)
+    would_recommend: bool = True
+    comments: str = ""
+    quarter: str
+
+
+@api.post("/surveys")
+async def create_survey(inp: SurveyInput):
+    doc = inp.model_dump()
+    doc["created_at"] = now_utc().isoformat()
+    await db.surveys.insert_one(doc)
+    return {"ok": True}
+
+
+@api.get("/surveys")
+async def list_surveys(quarter: Optional[str] = None, user: dict = Depends(require_role("coordenador", "lider"))):
+    q = {}
+    if quarter:
+        q["quarter"] = quarter
+    items = await db.surveys.find(q).sort("created_at", -1).to_list(1000)
+    items = [serialize(i) for i in items]
+    if not items:
+        agg = {"count": 0, "avg_satisfaction": 0, "avg_engagement": 0, "recommend_pct": 0}
+    else:
+        n = len(items)
+        agg = {
+            "count": n,
+            "avg_satisfaction": round(sum(i["satisfaction"] for i in items) / n, 1),
+            "avg_engagement": round(sum(i["engagement"] for i in items) / n, 1),
+            "recommend_pct": round(sum(1 for i in items if i["would_recommend"]) / n * 100),
+        }
+    return {"aggregate": agg, "responses": items}
 
 
 # ------------------------------------------------------------------ SEED

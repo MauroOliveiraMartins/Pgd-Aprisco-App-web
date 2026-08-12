@@ -20,4 +20,16 @@ export function formatApiErrorDetail(detail) {
   return String(detail);
 }
 
+export async function downloadPdf(path, params, filename) {
+  const res = await api.get(path, { params, responseType: "blob" });
+  const url = URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export default api;

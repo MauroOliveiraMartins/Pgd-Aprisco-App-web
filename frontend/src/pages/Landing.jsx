@@ -97,9 +97,14 @@ export default function Landing() {
       <header className="sticky top-0 z-40 border-b border-border bg-card/70 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <Logo compact />
-          <Link to="/login">
-            <Button variant="outline" size="sm" data-testid="header-login-button">Área do Líder</Button>
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link to="/pesquisa">
+              <Button variant="ghost" size="sm" data-testid="header-survey-button">Pesquisa</Button>
+            </Link>
+            <Link to="/login">
+              <Button variant="outline" size="sm" data-testid="header-login-button">Área do Líder</Button>
+            </Link>
+          </div>
         </div>
       </header>
 
