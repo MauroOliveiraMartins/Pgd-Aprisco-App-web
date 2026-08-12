@@ -590,33 +590,15 @@ async def report_pdf(month: str, user: dict = Depends(require_role("coordenador"
                              headers={"Content-Disposition": f"attachment; filename=relatorio-{month}.pdf"})
 
 
-@api.get("/certificates")
-async def certificates_list(quarter: str, threshold: int = 75, user: dict = Depends(require_role("coordenador", "lider"))):
-    start, end = quarter_range(quarter)
-    rates = await compute_member_rates(start, end)
-    eligible = sorted([r for r in rates if r["rate"] >= threshold], key=lambda x: x["rate"], reverse=True)
-    return {"quarter": quarter, "threshold": threshold, "eligible": eligible, "total_evaluated": len(rates)}
-
-
-@api.get("/certificates/pdf")
-async def certificate_pdf(member_id: str, quarter: str, user: dict = Depends(require_role("coordenador", "lider"))):
+def _draw_certificate(c, member_name, group_name, quarter):
     from reportlab.lib.pagesizes import landscape, A4
     from reportlab.lib import colors
     from reportlab.lib.units import cm
-    from reportlab.pdfgen import canvas as pdfcanvas
 
-    member = await db.members.find_one({"_id": ObjectId(member_id)}) if ObjectId.is_valid(member_id) else None
-    if not member:
-        raise HTTPException(status_code=404, detail="Membro não encontrado")
-    group = await db.groups.find_one({"_id": ObjectId(member["group_id"])}) if member.get("group_id") and ObjectId.is_valid(member["group_id"]) else None
-    q = quarter.replace("-Q", " · Trimestre ")
-
-    buf = io.BytesIO()
     W, H = landscape(A4)
-    c = pdfcanvas.Canvas(buf, pagesize=landscape(A4))
     orange = colors.HexColor("#EA580C")
     gold = colors.HexColor("#F59E0B")
-    slate = colors.HexColor("#0F172A")
+    q = quarter.replace("-Q", " · Trimestre ")
 
     c.setFillColor(colors.HexColor("#0B0F17"))
     c.rect(0, 0, W, H, fill=1, stroke=0)
@@ -642,12 +624,11 @@ async def certificate_pdf(member_id: str, quarter: str, user: dict = Depends(req
     c.drawCentredString(W / 2, H - 7.6 * cm, "Concedido a")
     c.setFillColor(gold)
     c.setFont("Helvetica-Bold", 26)
-    c.drawCentredString(W / 2, H - 9 * cm, member["name"])
+    c.drawCentredString(W / 2, H - 9 * cm, member_name)
 
     c.setFillColor(colors.white)
     c.setFont("Helvetica", 12)
-    txt = f"por sua assiduidade e dedicação no {group['name'] if group else 'seu PGD'} durante o {q}."
-    c.drawCentredString(W / 2, H - 10.2 * cm, txt)
+    c.drawCentredString(W / 2, H - 10.2 * cm, f"por sua assiduidade e dedicação no {group_name} durante o {q}.")
 
     c.setStrokeColor(colors.HexColor("#94A3B8"))
     c.setLineWidth(0.5)
@@ -656,12 +637,56 @@ async def certificate_pdf(member_id: str, quarter: str, user: dict = Depends(req
     c.setFont("Helvetica-Oblique", 10)
     c.drawCentredString(W / 2, 2.5 * cm, "Coordenação de Pequenos Grupos de Discipulado")
 
+
+@api.get("/certificates")
+async def certificates_list(quarter: str, threshold: int = 75, user: dict = Depends(require_role("coordenador", "lider"))):
+    start, end = quarter_range(quarter)
+    rates = await compute_member_rates(start, end)
+    eligible = sorted([r for r in rates if r["rate"] >= threshold], key=lambda x: x["rate"], reverse=True)
+    return {"quarter": quarter, "threshold": threshold, "eligible": eligible, "total_evaluated": len(rates)}
+
+
+@api.get("/certificates/pdf")
+async def certificate_pdf(member_id: str, quarter: str, user: dict = Depends(require_role("coordenador", "lider"))):
+    from reportlab.lib.pagesizes import landscape, A4
+    from reportlab.pdfgen import canvas as pdfcanvas
+
+    member = await db.members.find_one({"_id": ObjectId(member_id)}) if ObjectId.is_valid(member_id) else None
+    if not member:
+        raise HTTPException(status_code=404, detail="Membro não encontrado")
+    group = await db.groups.find_one({"_id": ObjectId(member["group_id"])}) if member.get("group_id") and ObjectId.is_valid(member["group_id"]) else None
+
+    buf = io.BytesIO()
+    c = pdfcanvas.Canvas(buf, pagesize=landscape(A4))
+    _draw_certificate(c, member["name"], group["name"] if group else "seu PGD", quarter)
     c.showPage()
     c.save()
     buf.seek(0)
     fname = member["name"].replace(" ", "_")
     return StreamingResponse(buf, media_type="application/pdf",
                              headers={"Content-Disposition": f"attachment; filename=certificado-{fname}.pdf"})
+
+
+@api.get("/certificates/pdf/all")
+async def certificates_pdf_all(quarter: str, threshold: int = 75, user: dict = Depends(require_role("coordenador", "lider"))):
+    from reportlab.lib.pagesizes import landscape, A4
+    from reportlab.pdfgen import canvas as pdfcanvas
+
+    start, end = quarter_range(quarter)
+    rates = await compute_member_rates(start, end)
+    eligible = sorted([r for r in rates if r["rate"] >= threshold], key=lambda x: x["rate"], reverse=True)
+    if not eligible:
+        raise HTTPException(status_code=404, detail="Nenhum membro elegível neste trimestre")
+
+    buf = io.BytesIO()
+    c = pdfcanvas.Canvas(buf, pagesize=landscape(A4))
+    for m in eligible:
+        _draw_certificate(c, m["name"], m["group_name"], quarter)
+        c.showPage()
+    c.save()
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/pdf",
+                             headers={"Content-Disposition": f"attachment; filename=certificados-{quarter}.pdf"})
 
 
 class SurveyInput(BaseModel):
@@ -700,7 +725,26 @@ async def list_surveys(quarter: Optional[str] = None, user: dict = Depends(requi
             "avg_engagement": round(sum(i["engagement"] for i in items) / n, 1),
             "recommend_pct": round(sum(1 for i in items if i["would_recommend"]) / n * 100),
         }
-    return {"aggregate": agg, "responses": items}
+
+    # per-group breakdown
+    group_names = {str(g["_id"]): g["name"] for g in await db.groups.find({}).to_list(500)}
+    buckets = {}
+    for i in items:
+        gid = i.get("group_id") or "none"
+        buckets.setdefault(gid, []).append(i)
+    by_group = []
+    for gid, rows in buckets.items():
+        m = len(rows)
+        by_group.append({
+            "group_id": None if gid == "none" else gid,
+            "group_name": "Sem grupo informado" if gid == "none" else group_names.get(gid, "Grupo removido"),
+            "count": m,
+            "avg_satisfaction": round(sum(r["satisfaction"] for r in rows) / m, 1),
+            "avg_engagement": round(sum(r["engagement"] for r in rows) / m, 1),
+            "recommend_pct": round(sum(1 for r in rows if r["would_recommend"]) / m * 100),
+        })
+    by_group.sort(key=lambda x: x["avg_satisfaction"], reverse=True)
+    return {"aggregate": agg, "by_group": by_group, "responses": items}
 
 
 # ------------------------------------------------------------------ SEED

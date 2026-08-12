@@ -128,8 +128,8 @@ export default function Landing() {
           </div>
           <div className="relative animate-fade-up" style={{ animationDelay: "0.1s" }}>
             <img
-              src="https://images.unsplash.com/photo-1682263556627-181761ed74b1?crop=entropy&cs=srgb&fm=jpg&q=85"
-              alt="Pequeno grupo de discipulado"
+              src="https://customer-assets-m6fa6gv7.emergentagent.net/job_webapp-design-2/artifacts/bb6gdc5b_WhatsApp%20Image%202026-08-12%20at%2014.57.02.jpeg"
+              alt="Aprisco Church — Zona Norte"
               className="rounded-2xl border border-border shadow-2xl object-cover w-full h-[380px]"
             />
           </div>

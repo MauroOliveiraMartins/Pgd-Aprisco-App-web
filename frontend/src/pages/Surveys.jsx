@@ -65,6 +65,29 @@ export default function Surveys() {
             <AggCard icon={ThumbsUp} label="Recomendam" value={data.aggregate.recommend_pct} suffix="%" />
           </div>
 
+          <Card className="p-6" data-testid="survey-by-group">
+            <h3 className="font-display text-lg font-semibold mb-4">Satisfação por Grupo</h3>
+            {data.by_group.length === 0 ? (
+              <p className="text-muted-foreground text-sm py-4 text-center">Sem dados por grupo neste trimestre.</p>
+            ) : (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {data.by_group.map((g) => (
+                  <div key={g.group_id || "none"} className="rounded-xl border border-border p-4" data-testid="survey-group-card">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-sm">{g.group_name}</span>
+                      <Badge variant="secondary">{g.count}</Badge>
+                    </div>
+                    <div className="mt-3 space-y-1.5 text-sm">
+                      <div className="flex items-center justify-between"><span className="text-muted-foreground flex items-center gap-1.5"><Star className="h-3.5 w-3.5 text-accent" /> Satisfação</span><span className="font-medium">{g.avg_satisfaction}/5</span></div>
+                      <div className="flex items-center justify-between"><span className="text-muted-foreground flex items-center gap-1.5"><Activity className="h-3.5 w-3.5 text-accent" /> Engajamento</span><span className="font-medium">{g.avg_engagement}/5</span></div>
+                      <div className="flex items-center justify-between"><span className="text-muted-foreground flex items-center gap-1.5"><ThumbsUp className="h-3.5 w-3.5 text-accent" /> Recomendam</span><span className="font-medium">{g.recommend_pct}%</span></div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
           <Card className="p-6">
             <h3 className="font-display text-lg font-semibold mb-4">Comentários</h3>
             {data.responses.length === 0 ? (

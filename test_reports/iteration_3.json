@@ -1,0 +1,40 @@
+{
+  "summary": "Iteration 3 testing (Certificado em Lote, Meta Personalizada slider, Pesquisa por Grupo, input validation, regression) — ALL PASSED. Backend: 41/41 pytest (17 regression + 12 iter2 + 12 new iter3) validating threshold param, batch PDF (200 %PDF + 404 on empty quarter), by_group breakdown, Pydantic 422 on satisfaction=0 / engagement=6, HTTP 400 on malformed month/quarter, individual PDF regression. Frontend (coordenador via external URL): threshold slider dynamically re-queries GET /api/certificates?threshold= (75%→22 cards, 50%→43, 100%→9). 'Baixar todos' -> GET /api/certificates/pdf/all returns 200 application/pdf. Individual 'Gerar certificado' still returns 200 application/pdf. /pesquisas shows 'Satisfação por Grupo' with 2 survey-group-card entries populated with count/satisfação/engajamento/recomendam. Public survey POST with group_id appears in the correct group bucket after refresh (verified end-to-end).",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "/api/surveys POST", "issue": "Still no rate-limit / captcha on public endpoint (carried over from iter2)."},
+    {"endpoint": "/api/surveys", "issue": "respondent_type still not constrained to enum ('lider'/'membro') via Pydantic Literal."}
+  ]},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/test_iteration2.py",
+    "/app/backend/tests/test_iteration3.py",
+    "/app/test_reports/pytest/pytest_iter3.xml"
+  ],
+  "action_items": [
+    "(Optional carry-over) Add rate-limit / captcha on public POST /api/surveys.",
+    "(Optional) Use Literal['lider','membro'] on SurveyInput.respondent_type.",
+    "(Optional carry-over) server.py is 899 lines — modularize into routers (reports/certificates/surveys)."
+  ],
+  "critical_code_review_comments": [
+    "server.py grew to 899 lines and mixes PDF rendering, aggregations, and route handlers — modularize before further additions.",
+    "Batch certificate PDF renders synchronously with reportlab inside an async handler; large eligible sets can block the event loop. Consider fastapi.concurrency.run_in_threadpool.",
+    "list_surveys does N+1-style per-group aggregation in Python; fine at current scale but should move to Mongo $group at scale.",
+    "SurveyInput respondent_type not constrained (should be Literal); by_group bucket for group_id='none' works but could collide if a real group has literal id 'none' (extremely unlikely with ObjectId).",
+    "quarter_range/month_range now correctly raise HTTP 400 (fixed from iter2 findings) — verified."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration3.py (new)"
+  ],
+  "success_rate": {"backend": "100% (41/41)", "frontend": "100%"},
+  "test_credentials": "Coordenador: coordenador@apriscozn.com / Aprisco@2026 ; Líder: ana.lider@apriscozn.com / Lider@2026 (confirmed).",
+  "seed_data_creation": "Backend pytest inserted 1 TEST_it3_* survey doc (with real group_id) into db.surveys quarter 2026-Q3 to validate by_group. Harmless test data.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "New endpoints this iter: GET /api/certificates/pdf/all?quarter=&threshold= (single PDF containing 1 page per eligible member; 404 when no one eligible). GET /api/certificates now accepts threshold (default 75). GET /api/surveys now returns {aggregate, by_group, responses}. SurveyInput enforces ge=1,le=5 on satisfaction/engagement (422). month_range/quarter_range raise 400 on bad input. UI data-testids: certificate-threshold-slider (Radix Slider — focus [role=slider] and use ArrowLeft/ArrowRight; step=5, range 50-100), download-all-certificates-button, survey-by-group, survey-group-card. To verify PDF via Playwright use page.expect_response('/api/.../pdf').",
+  "rca of the issue": "N/A — no blocking issues."
+}

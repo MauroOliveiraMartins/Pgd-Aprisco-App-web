@@ -5,19 +5,22 @@ import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Slider } from "@/components/ui/slider";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Award, Download, Medal } from "lucide-react";
+import { Award, Download, Medal, Target, FileDown } from "lucide-react";
 import { toast } from "sonner";
 
 export default function Certificates() {
   const [quarter, setQuarter] = useState(currentQuarter());
+  const [threshold, setThreshold] = useState(75);
   const [data, setData] = useState(null);
+  const [batching, setBatching] = useState(false);
 
   const load = useCallback(() => {
-    api.get("/certificates", { params: { quarter, threshold: 75 } }).then((r) => setData(r.data)).catch(() => {});
-  }, [quarter]);
+    api.get("/certificates", { params: { quarter, threshold } }).then((r) => setData(r.data)).catch(() => {});
+  }, [quarter, threshold]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -30,12 +33,23 @@ export default function Certificates() {
     }
   };
 
+  const genAll = async () => {
+    setBatching(true);
+    try {
+      await downloadPdf("/certificates/pdf/all", { quarter, threshold }, `certificados-${quarter}.pdf`);
+      toast.success("Todos os certificados gerados em um único PDF!");
+    } catch {
+      toast.error("Nenhum membro elegível para gerar.");
+    }
+    setBatching(false);
+  };
+
   return (
     <div className="space-y-8 animate-fade-up" data-testid="certificates-page">
       <div className="flex items-end justify-between gap-4 flex-wrap">
         <div>
           <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight">Certificados de Participação</h1>
-          <p className="text-muted-foreground mt-1">Membros assíduos (frequência ≥ 75%) elegíveis no trimestre.</p>
+          <p className="text-muted-foreground mt-1">Membros assíduos elegíveis no trimestre, conforme a meta definida.</p>
         </div>
         <div>
           <Label className="text-xs">Trimestre</Label>
@@ -48,14 +62,35 @@ export default function Certificates() {
         </div>
       </div>
 
+      <Card className="p-6" data-testid="certificate-threshold-control">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div className="flex items-center gap-3">
+            <span className="h-10 w-10 rounded-lg bg-accent/10 text-accent flex items-center justify-center"><Target className="h-5 w-5" /></span>
+            <div>
+              <div className="font-display font-semibold">Meta de assiduidade</div>
+              <div className="text-sm text-muted-foreground">Frequência mínima para receber certificado</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-4 flex-1 max-w-md min-w-[240px]">
+            <Slider value={[threshold]} onValueChange={(v) => setThreshold(v[0])} min={50} max={100} step={5} data-testid="certificate-threshold-slider" />
+            <Badge className="bg-accent/15 text-accent border-none text-base px-3 py-1 shrink-0">{threshold}%</Badge>
+          </div>
+        </div>
+      </Card>
+
       {data && (
         <Card className="p-6">
-          <div className="flex items-center justify-between mb-5">
+          <div className="flex items-center justify-between mb-5 gap-3 flex-wrap">
             <h3 className="font-display text-lg font-semibold flex items-center gap-2"><Medal className="h-5 w-5 text-accent" /> Elegíveis</h3>
-            <Badge variant="secondary">{data.eligible.length} de {data.total_evaluated} membros</Badge>
+            <div className="flex items-center gap-3">
+              <Badge variant="secondary">{data.eligible.length} de {data.total_evaluated} membros</Badge>
+              <Button size="sm" onClick={genAll} disabled={batching || data.eligible.length === 0} className="gap-2" data-testid="download-all-certificates-button">
+                <FileDown className="h-4 w-4" /> {batching ? "Gerando…" : "Baixar todos"}
+              </Button>
+            </div>
           </div>
           {data.eligible.length === 0 ? (
-            <p className="text-muted-foreground text-sm py-6 text-center">Nenhum membro atingiu o critério de assiduidade neste trimestre.</p>
+            <p className="text-muted-foreground text-sm py-6 text-center">Nenhum membro atingiu {threshold}% de frequência neste trimestre.</p>
           ) : (
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4" data-testid="certificate-eligible-list">
               {data.eligible.map((m) => (
