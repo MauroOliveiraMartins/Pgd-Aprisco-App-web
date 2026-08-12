@@ -1,0 +1,48 @@
+{
+  "summary": "Iteration 4 testing (Prayer Requests, Ranking, Meta Global, Group Photo Upload) — ALL PASSED. Backend: 27/27 pytest in test_iteration4.py covering public prayer submission (publico visible / confidencial hidden), name+request required (422), pray-count increment, coordenador/lider-only /api/prayers listing including confidencial, status filter, novo->orando->respondido cycle, PATCH invalid status (400), invalid ObjectId (404), unauth (401). Ranking /api/ranking returns 6 groups sorted by score with formula score=round(rate*0.7+(sat/5*100)*0.3) verified per row. Settings: GET open to authed users, PUT gated to coordenador (403 for lider), Field ge=50 le=100 enforced (422), goal persists and dashboard.goal & above_75 reflect it. Group photo: real Emergent Object Storage upload works, PNG served with image/* content-type, 400 on .txt, 401 without auth. Regression smoke on dashboard/groups/events/reports.pdf/surveys/contacts. Frontend (via public URL): PrayerWall public submit + Vou orar counter increments (button label goes 'Vou orar' -> 'Orando'), empty name blocked by HTML required; Dashboard shows Meta 75%, ranking-row x6, GoalDialog slider 75->90->75 (dashboard 'Meta 90%' + card '≥ 90%' reflected then restored); /oracoes lists 14 manage cards, Avançar works; Groups /grupos photo upload injects <img src=/api/group-photo/aprisco-pgd/groups/{gid}/{uuid}.png>; Landing renders that photo on public balcão; Certificates page loads with default threshold 75 (22/49 elegíveis). No blocking issues.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/prayers POST", "issue": "Public endpoint has no rate-limit/captcha — spammable (same class as /api/surveys carry-over)."},
+      {"endpoint": "/api/prayers/{id}/pray", "issue": "No throttling — one client can inflate prayer_count endlessly."},
+      {"endpoint": "/api/prayers", "issue": "visibility not constrained via Pydantic Literal (silently coerces unknown -> 'publico')."},
+      {"endpoint": "/api/prayers", "issue": "PrayerStatusInput.status not constrained via Literal (validated manually)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Dashboard header toast", "issue": "'Bem-vindo de volta!' toast overlays the top-right area where open-goal-settings-button sits; a Playwright real user click can be intercepted for the first ~4s until toast dismisses. Considered testability-only; humans wouldn't notice. Consider auto-dismissing welcome toast faster or moving the goal button.", "selector": "[data-testid=\"open-goal-settings-button\"]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration4.py",
+    "/app/test_reports/pytest/pytest_iter4.xml"
+  ],
+  "action_items": [
+    "(Optional) Add rate-limit/captcha on POST /api/prayers and /api/prayers/{id}/pray.",
+    "(Optional) Use Literal['publico','confidencial'] on PrayerInput.visibility and Literal['novo','orando','respondido'] on PrayerStatusInput.status.",
+    "(Optional) Auto-dismiss login welcome toast in <1s or reposition it so it doesn't hover over the goal-settings button.",
+    "(Carry-over) server.py is 1117 lines — modularize into routers (prayers/settings/ranking/storage) before further growth."
+  ],
+  "critical_code_review_comments": [
+    "server.py grew from 899 → 1117 lines and mixes storage, PDF, prayers, ranking, settings; overdue for splitting into routers/*.py.",
+    "put_object/get_object are synchronous `requests` calls run inside async handlers — blocks event loop. Wrap with fastapi.concurrency.run_in_threadpool or use httpx.AsyncClient.",
+    "upload_group_photo swallows exception → 502 but doesn't validate real image content (magic bytes) — any 6MB binary with .png extension is uploaded.",
+    "/api/group-photo/{path:path} is completely public and proxies arbitrary storage keys under APP_NAME namespace; acceptable but rate-limit and 404 caching would help.",
+    "ranking() computes N+1 style per-group aggregation in Python (fine at 6 groups but scale later).",
+    "pray_for is public and unauthenticated — any client can inflate prayer_count. Consider IP + prayer_id rate-limit.",
+    "PrayerInput.visibility silently coerces unknown values to 'publico'; use Literal to fail fast."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration4.py (new)"
+  ],
+  "success_rate": {"backend": "100% (27/27 iter4; 65/68 full suite w/ 3 transient network timeouts on retry, non-code)", "frontend": "100%"},
+  "test_credentials": "Coordenador: coordenador@apriscozn.com / Aprisco@2026 ; Líder: ana.lider@apriscozn.com / Lider@2026 (confirmed working).",
+  "seed_data_creation": "Backend pytest inserted 5 TEST_iter4 prayers into db.prayers (Pub, Conf, Pray, Cycle, and one via UI). UI test uploaded 1 photo to Object Storage for the first active group (photo_path persisted on the group document). Global attendance_goal setting was toggled to 85→75 and 90→75 during tests and restored to 75.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Iter4 endpoints: POST /api/prayers (public), GET /api/prayers/public (public), POST /api/prayers/{id}/pray (public), GET /api/prayers?status= (coord/lider), PATCH /api/prayers/{id}/status (coord/lider), GET /api/settings (any auth), PUT /api/settings (coord, 50<=goal<=100), GET /api/ranking (any auth), POST /api/groups/{id}/photo (coord/lider, image/jpeg|png|webp|gif, <=6MB), GET /api/group-photo/{path:path} (public). Dashboard now returns 'goal'; above_75 uses dynamic goal from settings. UI data-testids used: prayer-name-input, prayer-request-input, prayer-visibility-select (Radix), prayer-submit-button, prayer-success-message, prayer-wall-card, pray-button-<id> (label toggles to 'Orando' after click), nav-oracoes, prayer-manage-card, prayer-status-filter, prayer-advance-<id>, dashboard-ranking, ranking-row, open-goal-settings-button, goal-slider (Radix - focus [role=slider] + ArrowLeft/Right, step=5), save-goal-button, group-photo-upload-<gid> (label wrapping hidden input[type=file] — use set_input_files on it). Note: Welcome toast on /dashboard covers top-right briefly and can intercept the goal button — either wait ~5s or click via page.evaluate(). Currently seeded prayers include some TEST_ entries; a full teardown fixture was not implemented, harmless.",
+  "rca of the issue": "N/A — no blocking issues found; all 27 targeted tests + regression pass and every UI flow described in the request works end-to-end."
+}

@@ -18,6 +18,10 @@ export default function Certificates() {
   const [data, setData] = useState(null);
   const [batching, setBatching] = useState(false);
 
+  useEffect(() => {
+    api.get("/settings").then((r) => setThreshold(r.data.attendance_goal)).catch(() => {});
+  }, []);
+
   const load = useCallback(() => {
     api.get("/certificates", { params: { quarter, threshold } }).then((r) => setData(r.data)).catch(() => {});
   }, [quarter, threshold]);

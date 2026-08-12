@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import api from "@/lib/apiClient";
+import { photoUrl } from "@/lib/apiClient";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,8 +18,40 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Plus, Pencil, Trash2, Users, MapPin, Clock, CalendarDays, UserPlus, X } from "lucide-react";
+import { Plus, Pencil, Trash2, Users, MapPin, Clock, CalendarDays, UserPlus, X, Camera } from "lucide-react";
 import { toast } from "sonner";
+
+function PhotoUpload({ group, onDone, overlay }) {
+  const [busy, setBusy] = useState(false);
+  const upload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      await api.post(`/groups/${group.id}/photo`, fd, { headers: { "Content-Type": "multipart/form-data" } });
+      toast.success("Foto atualizada!");
+      onDone();
+    } catch (err) {
+      toast.error(err.response?.data?.detail || "Erro ao enviar foto");
+    }
+    setBusy(false);
+    e.target.value = "";
+  };
+  return (
+    <label
+      className={overlay
+        ? "absolute bottom-2 right-2 h-9 w-9 rounded-full bg-black/60 backdrop-blur text-white flex items-center justify-center cursor-pointer hover:bg-black/80 transition-colors"
+        : "flex items-center gap-2 text-sm text-primary cursor-pointer hover:underline"}
+      data-testid={`group-photo-upload-${group.id}`}
+    >
+      <Camera className="h-4 w-4" />
+      {!overlay && <span>{busy ? "Enviando…" : "Adicionar foto"}</span>}
+      <input type="file" accept="image/*" className="hidden" onChange={upload} disabled={busy} />
+    </label>
+  );
+}
 
 const DAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 const CATS = ["Misto", "Casais", "Jovens", "Homens", "Mulheres", "Adolescentes"];
@@ -225,7 +258,18 @@ export default function Groups() {
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6" data-testid="groups-list-table">
         {groups.map((g) => (
-          <Card key={g.id} className="p-6 flex flex-col" data-testid="group-card-item">
+          <Card key={g.id} className="overflow-hidden flex flex-col" data-testid="group-card-item">
+            {g.photo_path ? (
+              <div className="relative h-36 w-full">
+                <img src={photoUrl(g.photo_path)} alt={g.name} className="h-36 w-full object-cover" />
+                <PhotoUpload group={g} onDone={load} overlay />
+              </div>
+            ) : (
+              <div className="h-24 w-full bg-gradient-to-br from-primary/15 to-accent/10 flex items-center justify-center">
+                <PhotoUpload group={g} onDone={load} />
+              </div>
+            )}
+            <div className="p-6 flex flex-col flex-1">
             <div className="flex items-start justify-between gap-2">
               <h3 className="font-display text-lg font-semibold">{g.name}</h3>
               <Badge variant={g.active ? "default" : "secondary"}>{g.active ? "Ativo" : "Inativo"}</Badge>
@@ -262,6 +306,7 @@ export default function Groups() {
                   </AlertDialog>
                 </>
               )}
+            </div>
             </div>
           </Card>
         ))}

@@ -4,10 +4,16 @@ import { useAuth } from "@/context/AuthContext";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider";
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter,
+} from "@/components/ui/dialog";
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, BarChart, Bar, Cell,
 } from "recharts";
-import { Users, Boxes, TrendingUp, UserCheck, Target } from "lucide-react";
+import { Users, Boxes, TrendingUp, UserCheck, Target, Trophy, Settings2 } from "lucide-react";
+import { toast } from "sonner";
 
 const fmtDate = (s) => {
   try {
@@ -49,24 +55,65 @@ const ChartTooltip = ({ active, payload, label }) => {
   );
 };
 
+function GoalDialog({ goal, onSaved }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState(goal);
+  const save = async () => {
+    try {
+      await api.put("/settings", { attendance_goal: value });
+      toast.success(`Meta global definida em ${value}%`);
+      setOpen(false);
+      onSaved();
+    } catch {
+      toast.error("Erro ao salvar meta");
+    }
+  };
+  return (
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setValue(goal); }}>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm" className="gap-2" data-testid="open-goal-settings-button">
+          <Settings2 className="h-4 w-4" /> Meta global: {goal}%
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Meta global de frequência</DialogTitle></DialogHeader>
+        <p className="text-sm text-muted-foreground">Aplicada no painel, na celebração e como padrão dos certificados.</p>
+        <div className="flex items-center gap-4 py-4">
+          <Slider value={[value]} onValueChange={(v) => setValue(v[0])} min={50} max={100} step={5} data-testid="goal-slider" />
+          <Badge className="bg-accent/15 text-accent border-none text-base px-3 py-1 shrink-0">{value}%</Badge>
+        </div>
+        <DialogFooter><Button onClick={save} data-testid="save-goal-button">Salvar meta</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function Dashboard() {
   const { user } = useAuth();
   const [data, setData] = useState(null);
+  const [ranking, setRanking] = useState([]);
 
-  useEffect(() => {
+  const load = () => {
     api.get("/dashboard").then((r) => setData(r.data)).catch(() => {});
-  }, []);
+    api.get("/ranking").then((r) => setRanking(r.data)).catch(() => {});
+  };
+  useEffect(() => { load(); }, []);
 
   if (!data) return <div className="text-muted-foreground">Carregando indicadores…</div>;
 
+  const goal = data.goal || 75;
   const trend = data.trend.map((t) => ({ ...t, label: t.date }));
-  const goalMet = data.avg_attendance_rate >= 75;
+  const goalMet = data.avg_attendance_rate >= goal;
+  const medals = ["text-[hsl(var(--gold))]", "text-slate-300", "text-amber-700"];
 
   return (
     <div className="space-y-8 animate-fade-up" data-testid="dashboard-page">
-      <div>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight">Painel de Indicadores</h1>
-        <p className="text-muted-foreground mt-1">Olá, {user?.name?.split(" ")[0]}. Visão geral dos Pequenos Grupos de Discipulado.</p>
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight">Painel de Indicadores</h1>
+          <p className="text-muted-foreground mt-1">Olá, {user?.name?.split(" ")[0]}. Visão geral dos Pequenos Grupos de Discipulado.</p>
+        </div>
+        {user?.role === "coordenador" && <GoalDialog goal={goal} onSaved={load} />}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -84,7 +131,7 @@ export default function Dashboard() {
               <p className="text-sm text-muted-foreground">Últimas semanas de encontros</p>
             </div>
             <Badge className={goalMet ? "bg-[hsl(var(--emerald))]/15 text-[hsl(var(--emerald))] border-[hsl(var(--emerald))]/30" : "bg-destructive/15 text-destructive"}>
-              <Target className="h-3.5 w-3.5 mr-1" /> Meta 75%
+              <Target className="h-3.5 w-3.5 mr-1" /> Meta {goal}%
             </Badge>
           </div>
           <ResponsiveContainer width="100%" height={280}>
@@ -112,7 +159,7 @@ export default function Dashboard() {
               <Tooltip cursor={{ fill: "hsl(var(--muted))" }} contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8 }} />
               <Bar dataKey="rate" radius={[0, 6, 6, 0]}>
                 {data.group_rates.map((g, i) => (
-                  <Cell key={i} fill={g.rate >= 75 ? "hsl(var(--emerald))" : "hsl(21 90% 48%)"} />
+                  <Cell key={i} fill={g.rate >= goal ? "hsl(var(--emerald))" : "hsl(21 90% 48%)"} />
                 ))}
               </Bar>
             </BarChart>
@@ -120,18 +167,38 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      <Card className="p-6">
-        <h3 className="font-display text-xl font-semibold mb-4">Grupos que atingiram a meta (≥ 75%)</h3>
-        <div className="flex flex-wrap gap-3">
-          {data.above_75.length === 0 && <p className="text-muted-foreground text-sm">Nenhum grupo atingiu a meta ainda nesta janela.</p>}
-          {data.above_75.map((g) => (
-            <div key={g.name} className="flex items-center gap-3 rounded-lg border border-[hsl(var(--emerald))]/30 bg-[hsl(var(--emerald))]/5 px-4 py-3">
-              <span className="font-medium">{g.name}</span>
-              <Badge className="bg-[hsl(var(--emerald))]/15 text-[hsl(var(--emerald))] border-none">{g.rate}%</Badge>
-            </div>
-          ))}
-        </div>
-      </Card>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card className="p-6" data-testid="dashboard-ranking">
+          <h3 className="font-display text-xl font-semibold mb-5 flex items-center gap-2"><Trophy className="h-5 w-5 text-[hsl(var(--gold))]" /> Ranking dos Grupos</h3>
+          <p className="text-xs text-muted-foreground mb-4">Pontuação combinando frequência (70%) e satisfação (30%).</p>
+          <div className="space-y-2">
+            {ranking.map((g, i) => (
+              <div key={g.group_id} className="flex items-center gap-3 rounded-lg border border-border px-4 py-3" data-testid="ranking-row">
+                <span className={`font-display text-lg font-bold w-6 ${medals[i] || "text-muted-foreground"}`}>{i + 1}º</span>
+                <div className="flex-1 min-w-0">
+                  <div className="font-medium truncate">{g.name}</div>
+                  <div className="text-xs text-muted-foreground">{g.leader} · {g.rate}% freq · {g.satisfaction || "—"}/5 sat.</div>
+                </div>
+                <Badge className="bg-primary/15 text-primary border-none shrink-0">{g.score} pts</Badge>
+              </div>
+            ))}
+            {ranking.length === 0 && <p className="text-muted-foreground text-sm">Sem dados de ranking ainda.</p>}
+          </div>
+        </Card>
+
+        <Card className="p-6">
+          <h3 className="font-display text-xl font-semibold mb-4">Grupos que atingiram a meta (≥ {goal}%)</h3>
+          <div className="flex flex-wrap gap-3">
+            {data.above_75.length === 0 && <p className="text-muted-foreground text-sm">Nenhum grupo atingiu a meta ainda nesta janela.</p>}
+            {data.above_75.map((g) => (
+              <div key={g.name} className="flex items-center gap-3 rounded-lg border border-[hsl(var(--emerald))]/30 bg-[hsl(var(--emerald))]/5 px-4 py-3">
+                <span className="font-medium">{g.name}</span>
+                <Badge className="bg-[hsl(var(--emerald))]/15 text-[hsl(var(--emerald))] border-none">{g.rate}%</Badge>
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
     </div>
   );
 }

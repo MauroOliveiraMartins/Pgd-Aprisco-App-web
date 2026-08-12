@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { MapPin, Clock, CalendarDays, Search, Users, Heart, ArrowRight } from "lucide-react";
 import { toast } from "sonner";
+import { photoUrl } from "@/lib/apiClient";
 
 function ContactDialog({ group }) {
   const [open, setOpen] = useState(false);
@@ -98,6 +99,9 @@ export default function Landing() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <Logo compact />
           <div className="flex items-center gap-2">
+            <Link to="/oracao">
+              <Button variant="ghost" size="sm" data-testid="header-prayer-button">Oração</Button>
+            </Link>
             <Link to="/pesquisa">
               <Button variant="ghost" size="sm" data-testid="header-survey-button">Pesquisa</Button>
             </Link>
@@ -166,20 +170,25 @@ export default function Landing() {
             <div
               key={g.id}
               data-testid="info-desk-group-card"
-              className="rounded-xl border border-border bg-card p-6 flex flex-col hover:border-primary/50 transition-colors"
+              className="rounded-xl border border-border bg-card overflow-hidden flex flex-col hover:border-primary/50 transition-colors"
             >
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="font-display text-lg font-semibold">{g.name}</h3>
-                <Badge variant="secondary" className="shrink-0">{g.category}</Badge>
-              </div>
-              <div className="mt-4 space-y-2 text-sm text-muted-foreground flex-1">
-                <div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-primary" /> {g.neighborhood}</div>
-                <div className="flex items-center gap-2"><CalendarDays className="h-4 w-4 text-primary" /> {g.day_of_week}</div>
-                <div className="flex items-center gap-2"><Clock className="h-4 w-4 text-primary" /> {g.time}</div>
-                <div className="flex items-center gap-2"><Users className="h-4 w-4 text-primary" /> Líder: {g.leader_name || "A definir"}</div>
-              </div>
-              <div className="mt-5">
-                <ContactDialog group={g} />
+              {g.photo_path && (
+                <img src={photoUrl(g.photo_path)} alt={g.name} className="h-40 w-full object-cover" />
+              )}
+              <div className="p-6 flex flex-col flex-1">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="font-display text-lg font-semibold">{g.name}</h3>
+                  <Badge variant="secondary" className="shrink-0">{g.category}</Badge>
+                </div>
+                <div className="mt-4 space-y-2 text-sm text-muted-foreground flex-1">
+                  <div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-primary" /> {g.neighborhood}</div>
+                  <div className="flex items-center gap-2"><CalendarDays className="h-4 w-4 text-primary" /> {g.day_of_week}</div>
+                  <div className="flex items-center gap-2"><Clock className="h-4 w-4 text-primary" /> {g.time}</div>
+                  <div className="flex items-center gap-2"><Users className="h-4 w-4 text-primary" /> Líder: {g.leader_name || "A definir"}</div>
+                </div>
+                <div className="mt-5">
+                  <ContactDialog group={g} />
+                </div>
               </div>
             </div>
           ))}

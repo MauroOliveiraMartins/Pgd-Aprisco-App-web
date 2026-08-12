@@ -32,4 +32,8 @@ export async function downloadPdf(path, params, filename) {
   URL.revokeObjectURL(url);
 }
 
+export function photoUrl(path) {
+  return path ? `${API}/group-photo/${path}` : null;
+}
+
 export default api;

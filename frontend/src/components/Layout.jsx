@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, Users, ClipboardCheck, CalendarDays, Award, Inbox, LogOut, Menu, X,
-  FileText, Medal, Star,
+  FileText, Medal, Star, HandHeart,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { useAuth } from "@/context/AuthContext";
@@ -12,6 +12,7 @@ const NAV = [
   { to: "/dashboard", label: "Painel", icon: LayoutDashboard, testid: "nav-dashboard" },
   { to: "/grupos", label: "Grupos & Líderes", icon: Users, testid: "nav-grupos" },
   { to: "/frequencia", label: "Frequência", icon: ClipboardCheck, testid: "nav-frequencia" },
+  { to: "/oracoes", label: "Pedidos de Oração", icon: HandHeart, testid: "nav-oracoes" },
   { to: "/calendario", label: "Calendário", icon: CalendarDays, testid: "nav-calendario" },
   { to: "/relatorios", label: "Relatório Pastoral", icon: FileText, testid: "nav-relatorios" },
   { to: "/certificados", label: "Certificados", icon: Medal, testid: "nav-certificados" },

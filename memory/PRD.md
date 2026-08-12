@@ -34,8 +34,19 @@ Aplicativo web para a igreja "APRISCO CHURCH — ZONA NORTE" gerir os "Pequenos 
 - Líder: ana.lider@apriscozn.com / Lider@2026
 
 ## Backlog (P1/P2)
-- P1: Notificações WhatsApp/Telegram para líderes
-- P1: Feedback mensal / pesquisa de satisfação; certificados de participação
-- P2: Ownership check (líder só edita o próprio grupo); prevenção de frequência duplicada mesmo dia
-- P2: Relatórios exportáveis (PDF/planilha); paginação
+
+## Implementado — Iteração 2/3/4 (2026-08-12)
+- Relatório Pastoral mensal em PDF (reportlab) + KPIs e tabela por grupo
+- Certificados de Participação em PDF (individual + lote) com meta configurável
+- Pesquisa de Satisfação (form público /pesquisa) + resultados agregados e por grupo
+- Ambiente de Pedidos de Oração: form público /oracao (público/confidencial, nome obrigatório, "Vou orar"), gestão /oracoes (status novo/orando/respondido)
+- Ranking dos Grupos no painel (frequência 70% + satisfação 30%)
+- Meta Global de frequência (coordenador) aplicada em painel/celebração/certificados
+- Upload de foto do grupo via Emergent Object Storage (exibida nos cards e no balcão)
+
+## Backlog Restante (P1/P2)
+- P1: Notificações WhatsApp/Telegram para líderes; envio do relatório por e-mail (Resend/SendGrid)
+- P2: Ownership check (líder só edita o próprio grupo); prevenção de frequência duplicada
+- P2: Rate-limit/captcha nos endpoints públicos (surveys/prayers/pray)
+- P2: Modularizar server.py em routers; run_in_threadpool para PDF/storage
 - P2: httpOnly cookie auth em vez de localStorage

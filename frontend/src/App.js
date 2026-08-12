@@ -15,6 +15,8 @@ import Reports from "@/pages/Reports";
 import Certificates from "@/pages/Certificates";
 import Surveys from "@/pages/Surveys";
 import SurveyForm from "@/pages/SurveyForm";
+import PrayerWall from "@/pages/PrayerWall";
+import Prayers from "@/pages/Prayers";
 
 function Protected({ children }) {
   const { user } = useAuth();
@@ -33,11 +35,12 @@ function App() {
     <div className="App">
       <AuthProvider>
         <BrowserRouter>
-          <Toaster position="top-right" richColors />
+          <Toaster position="bottom-right" richColors />
           <Routes>
             <Route path="/" element={<Landing />} />
             <Route path="/login" element={<Login />} />
             <Route path="/pesquisa" element={<SurveyForm />} />
+            <Route path="/oracao" element={<PrayerWall />} />
             <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
             <Route path="/grupos" element={<Protected><Groups /></Protected>} />
             <Route path="/frequencia" element={<Protected><Attendance /></Protected>} />
@@ -45,6 +48,7 @@ function App() {
             <Route path="/relatorios" element={<Protected><Reports /></Protected>} />
             <Route path="/certificados" element={<Protected><Certificates /></Protected>} />
             <Route path="/pesquisas" element={<Protected><Surveys /></Protected>} />
+            <Route path="/oracoes" element={<Protected><Prayers /></Protected>} />
             <Route path="/celebracao" element={<Protected><Celebration /></Protected>} />
             <Route path="/contatos" element={<Protected><Contacts /></Protected>} />
             <Route path="*" element={<Navigate to="/" replace />} />

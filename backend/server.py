@@ -5,11 +5,11 @@ import os
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends, UploadFile, File, Query, Header
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field, EmailStr, BeforeValidator, ConfigDict
-from typing import List, Optional, Annotated
+from typing import List, Optional, Annotated, Literal
 from datetime import datetime, timezone, timedelta
 from bson import ObjectId
 from fastapi.responses import StreamingResponse
@@ -17,6 +17,8 @@ import bcrypt
 import jwt
 import logging
 import io
+import uuid
+import requests
 
 # ------------------------------------------------------------------ DB / APP
 mongo_url = os.environ['MONGO_URL']
@@ -30,6 +32,48 @@ JWT_ALGORITHM = "HS256"
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("aprisco")
+
+# ------------------------------------------------------------------ OBJECT STORAGE
+STORAGE_BASE = (os.environ.get("INTEGRATION_PROXY_URL") or "").strip() or "https://integrations.emergentagent.com"
+STORAGE_URL = STORAGE_BASE.rstrip("/") + "/objstore/api/v1/storage"
+EMERGENT_KEY = os.environ.get("EMERGENT_LLM_KEY")
+APP_NAME = "aprisco-pgd"
+storage_key = None
+MIME_TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif"}
+
+
+def init_storage(force: bool = False):
+    global storage_key
+    if storage_key and not force:
+        return storage_key
+    resp = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": EMERGENT_KEY}, timeout=30)
+    resp.raise_for_status()
+    storage_key = resp.json()["storage_key"]
+    return storage_key
+
+
+def put_object(path: str, data: bytes, content_type: str) -> dict:
+    key = init_storage()
+    resp = requests.put(f"{STORAGE_URL}/objects/{path}",
+                        headers={"X-Storage-Key": key, "Content-Type": content_type},
+                        data=data, timeout=120)
+    if resp.status_code == 404:
+        key = init_storage(force=True)
+        resp = requests.put(f"{STORAGE_URL}/objects/{path}",
+                            headers={"X-Storage-Key": key, "Content-Type": content_type},
+                            data=data, timeout=120)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def get_object(path: str):
+    key = init_storage()
+    resp = requests.get(f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": key}, timeout=60)
+    if resp.status_code == 404:
+        key = init_storage(force=True)
+        resp = requests.get(f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": key}, timeout=60)
+    resp.raise_for_status()
+    return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
 
 # ------------------------------------------------------------------ HELPERS
 PyObjectId = Annotated[str, BeforeValidator(str)]
@@ -230,6 +274,7 @@ async def _enrich_group(g):
         else:
             g[key.replace("_id", "_name")] = None
     g["member_count"] = await db.members.count_documents({"group_id": g["id"], "active": True})
+    g["photo_path"] = g.get("photo_path")
     return g
 
 
@@ -260,6 +305,35 @@ async def delete_group(group_id: str, user: dict = Depends(require_role("coorden
     await db.members.delete_many({"group_id": group_id})
     await db.attendance.delete_many({"group_id": group_id})
     return {"ok": True}
+
+
+@api.post("/groups/{group_id}/photo")
+async def upload_group_photo(group_id: str, file: UploadFile = File(...), user: dict = Depends(require_role("coordenador", "lider"))):
+    if not ObjectId.is_valid(group_id) or not await db.groups.find_one({"_id": ObjectId(group_id)}):
+        raise HTTPException(status_code=404, detail="Grupo não encontrado")
+    ext = (file.filename.rsplit(".", 1)[-1].lower() if "." in (file.filename or "") else "jpg")
+    if ext not in MIME_TYPES:
+        raise HTTPException(status_code=400, detail="Formato inválido (use JPG, PNG ou WEBP)")
+    data = await file.read()
+    if len(data) > 6 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Imagem muito grande (máx 6MB)")
+    path = f"{APP_NAME}/groups/{group_id}/{uuid.uuid4()}.{ext}"
+    try:
+        result = put_object(path, data, MIME_TYPES[ext])
+    except Exception as e:
+        logger.error(f"upload failed: {e}")
+        raise HTTPException(status_code=502, detail="Falha no upload da imagem")
+    await db.groups.update_one({"_id": ObjectId(group_id)}, {"$set": {"photo_path": result["path"]}})
+    return {"photo_path": result["path"]}
+
+
+@api.get("/group-photo/{path:path}")
+async def serve_group_photo(path: str):
+    try:
+        data, content_type = get_object(path)
+    except Exception:
+        raise HTTPException(status_code=404, detail="Imagem não encontrada")
+    return Response(content=data, media_type=content_type)
 
 
 # ------------------------------------------------------------------ MEMBERS
@@ -388,7 +462,8 @@ async def dashboard(user: dict = Depends(get_current_user)):
             gr = 0
         group_rates.append({"name": g["name"], "rate": min(gr, 100), "leader_id": g.get("leader_id")})
     group_rates.sort(key=lambda x: x["rate"], reverse=True)
-    above_75 = [g for g in group_rates if g["rate"] >= 75]
+    goal = await get_goal()
+    above_75 = [g for g in group_rates if g["rate"] >= goal]
 
     total_visitors = sum(r.get("visitors_count", 0) for r in records)
 
@@ -397,11 +472,128 @@ async def dashboard(user: dict = Depends(get_current_user)):
         "total_members": total_members,
         "leaders": leaders,
         "avg_attendance_rate": avg_rate,
+        "goal": goal,
         "trend": trend,
         "group_rates": group_rates[:8],
         "above_75": above_75,
         "total_visitors": total_visitors,
     }
+
+
+# ------------------------------------------------------------------ SETTINGS (META GLOBAL)
+async def get_goal() -> int:
+    s = await db.settings.find_one({"key": "global"})
+    return int(s.get("attendance_goal", 75)) if s else 75
+
+
+@api.get("/settings")
+async def get_settings(user: dict = Depends(get_current_user)):
+    return {"attendance_goal": await get_goal()}
+
+
+class SettingsInput(BaseModel):
+    attendance_goal: int = Field(75, ge=50, le=100)
+
+
+@api.put("/settings")
+async def update_settings(inp: SettingsInput, user: dict = Depends(require_role("coordenador"))):
+    await db.settings.update_one({"key": "global"}, {"$set": {"attendance_goal": inp.attendance_goal}}, upsert=True)
+    return {"attendance_goal": inp.attendance_goal}
+
+
+# ------------------------------------------------------------------ RANKING
+@api.get("/ranking")
+async def ranking(user: dict = Depends(get_current_user)):
+    records = await db.attendance.find({}).sort("date", 1).to_list(3000)
+    groups = await db.groups.find({"active": True}).to_list(500)
+    surveys = await db.surveys.find({}).to_list(2000)
+    out = []
+    for g in groups:
+        gid = str(g["_id"])
+        recs = [r for r in records if r["group_id"] == gid]
+        base = max(await db.members.count_documents({"group_id": gid, "active": True}), 1)
+        rate = min(round(sum(len(r.get("present_member_ids", [])) + r.get("visitors_count", 0) for r in recs) / (len(recs) * base) * 100), 100) if recs else 0
+        gsurv = [s for s in surveys if s.get("group_id") == gid]
+        sat = round(sum(s["satisfaction"] for s in gsurv) / len(gsurv), 1) if gsurv else 0
+        leader = None
+        if g.get("leader_id") and ObjectId.is_valid(g["leader_id"]):
+            lu = await db.users.find_one({"_id": ObjectId(g["leader_id"])})
+            leader = lu["name"] if lu else None
+        # score: 70% attendance + 30% satisfaction(0-100)
+        score = round(rate * 0.7 + (sat / 5 * 100) * 0.3)
+        out.append({
+            "group_id": gid, "name": g["name"], "leader": leader or "—",
+            "rate": rate, "satisfaction": sat, "members": base if recs else await db.members.count_documents({"group_id": gid, "active": True}),
+            "score": score,
+        })
+    out.sort(key=lambda x: x["score"], reverse=True)
+    return out
+
+
+# ------------------------------------------------------------------ PRAYER REQUESTS
+class PrayerInput(BaseModel):
+    name: str = Field(..., min_length=1)
+    group_id: Optional[str] = None
+    request: str = Field(..., min_length=1)
+    visibility: Literal["publico", "confidencial"] = "publico"
+
+
+class PrayerStatusInput(BaseModel):
+    status: Literal["novo", "orando", "respondido"]
+
+
+@api.post("/prayers")
+async def create_prayer(inp: PrayerInput):
+    vis = inp.visibility if inp.visibility in ("publico", "confidencial") else "publico"
+    doc = inp.model_dump()
+    doc["visibility"] = vis
+    doc.update({"status": "novo", "prayer_count": 0, "created_at": now_utc().isoformat()})
+    res = await db.prayers.insert_one(doc)
+    return serialize(await db.prayers.find_one({"_id": res.inserted_id}))
+
+
+async def _enrich_prayer(p, group_names):
+    p = serialize(p)
+    p["group_name"] = group_names.get(p.get("group_id")) if p.get("group_id") else None
+    return p
+
+
+@api.get("/prayers/public")
+async def list_public_prayers():
+    prayers = await db.prayers.find({"visibility": "publico"}).sort("created_at", -1).to_list(200)
+    group_names = {str(g["_id"]): g["name"] for g in await db.groups.find({}).to_list(500)}
+    return [await _enrich_prayer(p, group_names) for p in prayers]
+
+
+@api.post("/prayers/{prayer_id}/pray")
+async def pray_for(prayer_id: str):
+    if not ObjectId.is_valid(prayer_id):
+        raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    r = await db.prayers.update_one({"_id": ObjectId(prayer_id)}, {"$inc": {"prayer_count": 1}})
+    if r.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    p = await db.prayers.find_one({"_id": ObjectId(prayer_id)})
+    return {"prayer_count": p.get("prayer_count", 0)}
+
+
+@api.get("/prayers")
+async def list_prayers(status: Optional[str] = None, user: dict = Depends(require_role("coordenador", "lider"))):
+    q = {}
+    if status:
+        q["status"] = status
+    prayers = await db.prayers.find(q).sort("created_at", -1).to_list(500)
+    group_names = {str(g["_id"]): g["name"] for g in await db.groups.find({}).to_list(500)}
+    return [await _enrich_prayer(p, group_names) for p in prayers]
+
+
+@api.patch("/prayers/{prayer_id}/status")
+async def update_prayer_status(prayer_id: str, inp: PrayerStatusInput, user: dict = Depends(require_role("coordenador", "lider"))):
+    if inp.status not in ("novo", "orando", "respondido"):
+        raise HTTPException(status_code=400, detail="Status inválido")
+    if not ObjectId.is_valid(prayer_id):
+        raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    await db.prayers.update_one({"_id": ObjectId(prayer_id)}, {"$set": {"status": inp.status}})
+    return {"ok": True}
 
 
 # ------------------------------------------------------------------ REPORTS / CERTIFICATES / SURVEYS
@@ -854,10 +1046,36 @@ async def seed():
         })
 
 
+async def seed_prayers():
+    if await db.prayers.count_documents({}) > 0:
+        return
+    gids = [str(g["_id"]) for g in await db.groups.find({"active": True}).to_list(10)]
+    if len(gids) < 4:
+        return
+    prayers = [
+        ("Marta Ribeiro", gids[0], "Peço oração pela saúde da minha mãe, que está internada.", "publico", "orando", 12),
+        ("Carlos Eduardo", gids[2], "Estou desempregado há 3 meses. Oração por uma porta de emprego.", "publico", "novo", 7),
+        ("Fernanda Rocha", gids[3], "Restauração do meu casamento e paz na família.", "confidencial", "orando", 0),
+        ("Débora Santos", gids[1], "Gratidão! Fui aprovada na faculdade. Deus é fiel!", "publico", "respondido", 21),
+        ("Paulo Henrique", None, "Oração pela minha caminhada com Deus e por sabedoria nas decisões.", "publico", "novo", 3),
+    ]
+    for name, gid, req, vis, status, cnt in prayers:
+        await db.prayers.insert_one({
+            "name": name, "group_id": gid, "request": req, "visibility": vis,
+            "status": status, "prayer_count": cnt, "created_at": now_utc().isoformat(),
+        })
+
+
 @app.on_event("startup")
 async def on_startup():
     await db.users.create_index("email", unique=True)
+    try:
+        init_storage()
+        logger.info("Object storage initialized")
+    except Exception as e:
+        logger.error(f"Storage init failed: {e}")
     await seed()
+    await seed_prayers()
     # write test credentials
     try:
         creds = f"""# Test Credentials
